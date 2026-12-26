@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="رمزساز">
+<title>رمزساز Benam</title>
+<style>
+  body { font-family: -apple-system, Tahoma, sans-serif; background: #101418; color: #fff; margin: 0; padding: 24px 16px; }
+  input, select, button { box-sizing: border-box; width: 100%; font-size: 17px; padding: 12px; margin: 6px 0; border-radius: 10px; border: 1px solid #444; background: #1c232a; color: #fff; }
+  button { background: #c62828; border: 0; }
+  #out { font-size: 28px; text-align: center; direction: ltr; margin: 16px 0; user-select: all; -webkit-user-select: all; }
+  #info { text-align: center; white-space: pre-line; }
+</style>
+</head>
+<body>
+<h2>رمزساز Benam IPTV</h2>
+<input id="secret" type="password" placeholder="کلید مخفی (همان LICENSE_SECRET)" autocapitalize="off" autocorrect="off">
+<input id="user" placeholder="نام کاربری مشتری (شماره موبایل)" autocapitalize="off" autocorrect="off">
+<input id="device" placeholder="کد دستگاه (۸ حرفی)" autocapitalize="characters" autocorrect="off" dir="ltr">
+<select id="months">
+  <option value="6">اشتراک ۶ ماهه</option>
+  <option value="12">اشتراک یک ساله</option>
+</select>
+<button id="make">ساخت رمز</button>
+<div id="out"></div>
+<div id="info"></div>
+<button id="copy" hidden>کپی پیام برای مشتری</button>
+
+<script>
+const ABC = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const $ = id => document.getElementById(id);
+
+const normUser = s => s
+  .replace(/[\u06F0-\u06F9]/g, c => c.charCodeAt(0) - 0x06F0)
+  .replace(/[\u0660-\u0669]/g, c => c.charCodeAt(0) - 0x0660)
+  .replace(/\s/g, "").toLowerCase();
+const normCode = s => normUser(s).toUpperCase()
+  .replace(/-/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+
+function base32(v, chars) {
+  let out = "";
+  for (let i = 0; i < chars; i++) { out = ABC[v % 32] + out; v = Math.floor(v / 32); }
+  return out;
+}
+
+async function password(secret, user, device, days) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const msg = `v1|${normUser(user)}|${normCode(device)}|${days}`;
+  const h = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(msg)));
+  let v = 0;
+  for (let i = 0; i < 5; i++) v = v * 256 + h[i];
+  return base32(days, 4) + base32(v, 8);
+}
+
+function addMonths(date, months) {
+  const y = date.getFullYear(), m = date.getMonth() + months;
+  const last = new Date(y, m + 1, 0).getDate();
+  return new Date(y, m, Math.min(date.getDate(), last));
+}
+
+let message = "";
+try { $("secret").value = localStorage.getItem("secret") || ""; } catch (e) {}
+
+$("make").onclick = async () => {
+  const secret = $("secret").value.trim(), user = $("user").value.trim(), device = normCode($("device").value);
+  $("out").textContent = ""; $("copy").hidden = true;
+  if (!/^[A-Za-z0-9_-]{16,}$/.test(secret)) return $("info").textContent = "کلید مخفی باید حداقل ۱۶ حرف یا عدد انگلیسی باشد";
+  if (!normUser(user) || device.length !== 8) return $("info").textContent = "نام کاربری و کد ۸ حرفی دستگاه را وارد کنید";
+  try { localStorage.setItem("secret", secret); } catch (e) {}
+  const end = addMonths(new Date(), Number($("months").value));
+  const days = (Date.UTC(end.getFullYear(), end.getMonth(), end.getDate()) - Date.UTC(2020, 0, 1)) / 86400000;
+  const p = await password(secret, user, device, days);
+  const pretty = p.match(/.{4}/g).join("-");
+  const date = end.toLocaleDateString("fa-IR");
+  $("out").textContent = pretty;
+  $("info").textContent = "اعتبار تا " + date;
+  message = `Benam IPTV\nنام کاربری: ${user}\nرمز: ${pretty}\nاعتبار تا: ${date}`;
+  $("copy").hidden = false;
+};
+
+$("copy").onclick = async () => {
+  await navigator.clipboard.writeText(message);
+  $("copy").textContent = "کپی شد ✓";
+  setTimeout(() => $("copy").textContent = "کپی پیام برای مشتری", 1500);
+};
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
